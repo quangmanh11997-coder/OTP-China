@@ -272,6 +272,7 @@ def sepay_webhook():
         content.upper()
     )
 
+    notification = None
     try:
         with get_db() as conn:
             inserted = conn.execute("""
@@ -295,9 +296,11 @@ def sepay_webhook():
                         UPDATE users
                         SET balance = balance + %s
                         WHERE user_id = %s
-                    """, (amount, user_id))
+                        RETURNING balance
+                    """, (amount, user_id)).fetchone()
 
-                    if result.rowcount == 1:
+                    if result is not None:
+                        notification = (user_id, amount, result[0])
                         print("[SEPAY] Balance updated", flush=True)
                     else:
                         print("[SEPAY] User not found", flush=True)
@@ -305,7 +308,32 @@ def sepay_webhook():
     except Exception:
         app.logger.exception("Database write failed")
         return {"success": False}, 503
+    if notification is not None:
+        uid, paid, balance = notification
 
+        try:
+            token = os.getenv("BOT_TOKEN")
+
+            response = httpx.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={
+                    "chat_id": uid,
+                    "text": (
+                        "✅ NẠP TIỀN THÀNH CÔNG\n\n"
+                        "━━━━━━━━━━━━━━━\n"
+                        f"👤 ID: {uid}\n"
+                        f"💵 Số tiền nạp: +{paid:,} VNĐ\n"
+                        f"💰 Số dư: {balance:,} VNĐ\n"
+                        "━━━━━━━━━━━━━━━\n\n"
+                        "❤️ Cảm ơn bạn đã sử dụng dịch vụ!"
+                    )
+                },
+                timeout=10
+            )
+            response.raise_for_status()
+
+        except Exception:
+            print("[SEPAY] Notification failed", flush=True)
     return {"success": True}, 200
 
 
