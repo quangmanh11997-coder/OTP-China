@@ -124,7 +124,7 @@ async def menu(update, context):
         )
 
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
                 response = await client.get(qr_url)
                 response.raise_for_status()
 
