@@ -69,6 +69,15 @@ def health():
 
 
 async def start(update, context):
+    user_id = update.effective_user.id
+
+    with get_db() as conn:
+        conn.execute("""
+            INSERT INTO users (user_id)
+            VALUES (%s)
+            ON CONFLICT (user_id) DO NOTHING
+        """, (user_id,))
+
     keyboard = [
         ["💳 Nạp tiền", "💰 Số dư"],
         ["📜 Lịch sử", "👤 Tài khoản"],
