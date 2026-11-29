@@ -71,9 +71,9 @@ def sepay_webhook():
     if not secret:
         return {"success": False}, 503
 
-        timestamp = request.headers.get(
+    timestamp = request.headers.get(
         "X-SePay-Timestamp", ""
-    )
+    ) 
 
     signature = request.headers.get(
         "X-SePay-Signature", ""
