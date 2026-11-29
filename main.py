@@ -130,6 +130,8 @@ def sepay_webhook():
     except (KeyError, ValueError, TypeError) as e:
         print("[SEPAY] Invalid transaction:", type(e).__name__, flush=True)
         return {"success": False}, 400
+
+    try:
         with get_db() as conn:
             conn.execute("""
                 INSERT INTO transactions
