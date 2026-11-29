@@ -14,7 +14,7 @@ from flask import Flask, request
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 from telegram import ReplyKeyboardMarkup
 from psycopg.types.json import Jsonb
-
+from telegram.ext import CallbackQueryHandler
 app = Flask(__name__)
 
 
@@ -274,7 +274,9 @@ async def menu(update, context):
             "❤️ Cảm ơn bạn đã sử dụng dịch vụ!",
             reply_markup=keyboard
         )
-
+async def button_callback(update, context):
+    query = update.callback_query
+    await query.answer()
 @app.post("/sepay")
 def sepay_webhook():
     secret = os.getenv("SEPAY_SECRET")
@@ -441,7 +443,8 @@ if __name__ == "__main__":
             filters.TEXT & ~filters.COMMAND,
             menu
         )
-    )
+       )
+    bot.add_handler(CallbackQueryHandler(button_callback))
     Thread(target=run_web, daemon=True).start()
 
     bot.run_polling()
