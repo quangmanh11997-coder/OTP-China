@@ -254,7 +254,7 @@ async def menu(update, context):
             f"━━━━━━━━━━━━━━━━━━"
         )
 
-     elif text == "☎️ Hỗ trợ":
+    elif text == "☎️ Hỗ trợ":
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
         keyboard = InlineKeyboardMarkup([
