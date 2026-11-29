@@ -7,7 +7,7 @@ import psycopg
 
 from threading import Thread
 from flask import Flask, request
-from telegram.ext import Application, CommandHandler
+from telegram.ext import Application, CommandHandler, MessageHandler, filters
 from telegram import ReplyKeyboardMarkup
 from psycopg.types.json import Jsonb
 
@@ -77,7 +77,33 @@ async def start(update, context):
         )
     )
     
+async def menu(update, context):
+    text = update.message.text
 
+    if text == "💳 Nạp tiền":
+        await update.message.reply_text(
+            "💳 Chức năng nạp tiền đang cập nhật."
+        )
+
+    elif text == "💰 Số dư":
+        await update.message.reply_text(
+            "💰 Chưa kết nối dữ liệu số dư."
+        )
+
+    elif text == "📜 Lịch sử":
+        await update.message.reply_text(
+            "📜 Chức năng lịch sử đang cập nhật."
+        )
+
+    elif text == "👤 Tài khoản":
+        await update.message.reply_text(
+            f"👤 ID: {update.effective_user.id}"
+        )
+
+    elif text == "☎️ Hỗ trợ":
+        await update.message.reply_text(
+            "☎️ Vui lòng liên hệ quản trị viên."
+        )
 
 @app.post("/sepay")
 def sepay_webhook():
@@ -184,7 +210,12 @@ if __name__ == "__main__":
     bot.add_handler(
         CommandHandler("start", start)
     )
-
+    bot.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            menu
+        )
+    )
     Thread(target=run_web, daemon=True).start()
 
     bot.run_polling()
