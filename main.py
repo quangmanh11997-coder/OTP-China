@@ -117,13 +117,13 @@ def sepay_webhook():
 
     if data.get("transferType") != "in":
         return {"success": True}, 200
-
+        
     try:
         transaction_id = int(data["id"])
         amount = int(data["transferAmount"])
         content = str(data.get("content", ""))
 
-                if transaction_id <= 0 or amount <= 0:
+        if transaction_id <= 0 or amount <= 0:
             print(f"[SEPAY] Invalid ID={transaction_id}, amount={amount}", flush=True)
             return {"success": False}, 400
 
