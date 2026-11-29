@@ -103,7 +103,7 @@ async def menu(update, context):
             "💳 Chức năng nạp tiền đang cập nhật."
         )
 
-        elif text == "💰 Số dư":
+    elif text == "💰 Số dư":
         user_id = update.effective_user.id
 
         with get_db() as conn:
