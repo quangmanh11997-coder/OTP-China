@@ -15,6 +15,43 @@ async def start(update, context):
         "Chào mừng bạn đến với OTP China!"
     )
 
+import hmac
+import hashlib
+import time
+from flask import request
+
+@app.post("/sepay")
+def sepay_webhook():
+    secret = os.getenv("SEPAY_SECRET")
+    if not secret:
+        return {"success": False}, 503
+
+    timestamp = request.headers.get(
+        "X-SePay-Timestamp", ""
+    )
+    signature = request.headers.get(
+        "X-SePay-Signature", ""
+    )
+
+    try:
+        if abs(time.time() - int(timestamp)) > 300:
+            return {"success": False}, 401
+    except ValueError:
+        return {"success": False}, 401
+
+    body = request.get_data()
+    expected = "sha256=" + hmac.new(
+        secret.encode(),
+        timestamp.encode() + b"." + body,
+        hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(expected, signature):
+        return {"success": False}, 401
+
+    return {"success": True}, 200
+
+
 def run_web():
     app.run(
         host="0.0.0.0",
