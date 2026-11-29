@@ -8,6 +8,7 @@ import psycopg
 from threading import Thread
 from flask import Flask, request
 from telegram.ext import Application, CommandHandler
+from telegram import ReplyKeyboardMarkup
 from psycopg.types.json import Jsonb
 
 app = Flask(__name__)
@@ -59,9 +60,23 @@ def health():
 
 
 async def start(update, context):
+    keyboard = [
+        ["💳 Nạp tiền", "💰 Số dư"],
+        ["📜 Lịch sử", "👤 Tài khoản"],
+        ["☎️ Hỗ trợ"]
+    ]
+
     await update.message.reply_text(
-        "Chào mừng bạn đến với OTP China!"
+        "🇨🇳 OTP CHINA SYSTEM\n\n"
+        "👋 Chào mừng bạn đến với hệ thống!\n"
+        f"👤 ID: {update.effective_user.id}\n\n"
+        "Vui lòng chọn chức năng bên dưới.",
+        reply_markup=ReplyKeyboardMarkup(
+            keyboard,
+            resize_keyboard=True
+        )
     )
+    
 
 
 @app.post("/sepay")
