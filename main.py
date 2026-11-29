@@ -179,9 +179,39 @@ async def menu(update, context):
         )
 
     elif text == "📜 Lịch sử":
-        await update.message.reply_text(
-            "📜 Chức năng lịch sử đang cập nhật."
-        )
+        user_id = update.effective_user.id
+
+        with get_db() as conn:
+            rows = conn.execute("""
+                SELECT id, amount,
+                       created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+                FROM transactions
+                WHERE UPPER(TRIM(content)) = %s
+                AND amount > 0
+                AND payload->>'transferType' = 'in'
+                ORDER BY created_at DESC
+                LIMIT 5
+            """, (f"NAP{user_id}",)).fetchall()
+
+        if not rows:
+            await update.message.reply_text(
+                "📜 Bạn chưa có giao dịch nào."
+            )
+            return
+
+        msg = "📜 LỊCH SỬ NẠP TIỀN\n\n"
+
+        for tid, amount, date in rows:
+            msg += (
+                "━━━━━━━━━━━━━━━━━━\n"
+                f"🔖 Mã GD: {tid}\n"
+                f"💵 Số tiền: +{amount:,} VNĐ\n"
+                f"🕒 {date:%d/%m/%Y - %H:%M:%S}\n"
+            )
+
+        msg += "━━━━━━━━━━━━━━━━━━"
+
+        await update.message.reply_text(msg)
 
     elif text == "👤 Tài khoản":
         await update.message.reply_text(
