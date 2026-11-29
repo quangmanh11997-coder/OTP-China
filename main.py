@@ -107,9 +107,7 @@ def sepay_webhook():
         return {"success": False}, 401
 
     print("[SEPAY] Authentication OK", flush=True)
-
-
-        data = request.get_json(silent=True)
+data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         print("[SEPAY] Invalid JSON", flush=True)
