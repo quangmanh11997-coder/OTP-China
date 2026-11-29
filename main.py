@@ -71,7 +71,7 @@ def sepay_webhook():
     if not secret:
         return {"success": False}, 503
 
-    timestamp = request.headers.get(
+        timestamp = request.headers.get(
         "X-SePay-Timestamp", ""
     )
 
@@ -79,11 +79,19 @@ def sepay_webhook():
         "X-SePay-Signature", ""
     )
 
+    print("[SEPAY] Webhook received", flush=True)
+    print("[SEPAY] Timestamp present:", bool(timestamp), flush=True)
+    print("[SEPAY] Signature present:", bool(signature), flush=True)
+
     try:
-        if abs(time.time() - int(timestamp)) > 300:
+        age = abs(time.time() - int(timestamp))
+
+        if age > 300:
+            print("[SEPAY] Timestamp expired", flush=True)
             return {"success": False}, 401
 
     except ValueError:
+        print("[SEPAY] Invalid timestamp", flush=True)
         return {"success": False}, 401
 
     body = request.get_data()
@@ -95,7 +103,11 @@ def sepay_webhook():
     ).hexdigest()
 
     if not hmac.compare_digest(expected, signature):
+        print("[SEPAY] Signature mismatch", flush=True)
         return {"success": False}, 401
+
+    print("[SEPAY] Authentication OK", flush=True)
+
 
     data = request.get_json(silent=True)
 
