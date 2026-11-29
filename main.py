@@ -1,4 +1,4 @@
-
+from urllib.parse import quote
 import os
 import hmac
 import hashlib
@@ -99,19 +99,30 @@ async def start(update, context):
 async def menu(update, context):
     text = update.message.text
 
-    if text == "💳 Nạp tiền":
+        if text == "💳 Nạp tiền":
         user_id = update.effective_user.id
         bank = os.getenv("BANK_CODE")
         account = os.getenv("BANK_ACCOUNT")
         owner = os.getenv("BANK_NAME")
+        content = f"NAP{user_id}"
 
-        await update.message.reply_text(
-            f"💳 NẠP TIỀN TÀI KHOẢN\n\n"
-            f"🏦 Ngân hàng: {bank}\n"
-            f"💳 STK: {account}\n"
-            f"👤 Chủ TK: {owner}\n"
-            f"📝 Nội dung: NAP{user_id}\n\n"
-            "Vui lòng nhập đúng nội dung chuyển khoản."
+        qr_url = (
+            f"https://img.vietqr.io/image/MB-{account}-compact2.png"
+            f"?addInfo={quote(content)}"
+            f"&accountName={quote(owner or '')}"
+        )
+
+        await update.message.reply_photo(
+            photo=qr_url,
+            caption=(
+                "💳 NẠP TIỀN TỰ ĐỘNG\n\n"
+                f"🏦 Ngân hàng: {bank}\n"
+                f"💳 STK: {account}\n"
+                f"👤 Chủ TK: {owner}\n"
+                f"📝 Nội dung: {content}\n\n"
+                "📲 Quét QR để chuyển khoản.\n"
+                "⚡ Hệ thống tự động cộng số dư."
+            )
         )
 
     elif text == "💰 Số dư":
