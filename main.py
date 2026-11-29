@@ -1,34 +1,80 @@
+
 import os
+import hmac
+import hashlib
+import time
+import psycopg
+
 from threading import Thread
-from flask import Flask
-from telegram import Update
+from flask import Flask, request
 from telegram.ext import Application, CommandHandler
+from psycopg.types.json import Jsonb
 
 app = Flask(__name__)
 
+
+def get_db():
+    return psycopg.connect(
+        os.environ["DATABASE_URL"],
+        connect_timeout=10
+    )
+
+
+def init_db():
+    with get_db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS transactions (
+                id BIGINT PRIMARY KEY,
+                amount BIGINT NOT NULL,
+                content TEXT,
+                payload JSONB,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+
 @app.get("/")
 def home():
-    return {"name": "OTP China", "status": "online"}
+    return {
+        "name": "OTP China",
+        "status": "online"
+    }
+
+
+@app.get("/health")
+def health():
+    try:
+        with get_db() as conn:
+            conn.execute("SELECT 1")
+
+        return {
+            "status": "online",
+            "database": "connected"
+        }
+
+    except Exception:
+        return {
+            "database": "disconnected"
+        }, 503
+
 
 async def start(update, context):
     await update.message.reply_text(
         "Chào mừng bạn đến với OTP China!"
     )
 
-import hmac
-import hashlib
-import time
-from flask import request
 
 @app.post("/sepay")
 def sepay_webhook():
     secret = os.getenv("SEPAY_SECRET")
+
     if not secret:
         return {"success": False}, 503
 
     timestamp = request.headers.get(
         "X-SePay-Timestamp", ""
     )
+
     signature = request.headers.get(
         "X-SePay-Signature", ""
     )
@@ -36,10 +82,12 @@ def sepay_webhook():
     try:
         if abs(time.time() - int(timestamp)) > 300:
             return {"success": False}, 401
+
     except ValueError:
         return {"success": False}, 401
 
     body = request.get_data()
+
     expected = "sha256=" + hmac.new(
         secret.encode(),
         timestamp.encode() + b"." + body,
@@ -48,6 +96,43 @@ def sepay_webhook():
 
     if not hmac.compare_digest(expected, signature):
         return {"success": False}, 401
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return {"success": False}, 400
+
+    if data.get("transferType") != "in":
+        return {"success": True}, 200
+
+    try:
+        transaction_id = int(data["id"])
+        amount = int(data["transferAmount"])
+        content = str(data.get("content", ""))
+
+        if transaction_id <= 0 or amount <= 0:
+            return {"success": False}, 400
+
+    except (KeyError, ValueError, TypeError):
+        return {"success": False}, 400
+
+    try:
+        with get_db() as conn:
+            conn.execute("""
+                INSERT INTO transactions
+                    (id, amount, content, payload)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+            """, (
+                transaction_id,
+                amount,
+                content,
+                Jsonb(data)
+            ))
+
+    except Exception:
+        app.logger.error("Database write failed")
+        return {"success": False}, 503
 
     return {"success": True}, 200
 
@@ -58,9 +143,18 @@ def run_web():
         port=int(os.getenv("PORT", "8080"))
     )
 
+
 if __name__ == "__main__":
+    init_db()
+
     token = os.environ["BOT_TOKEN"]
+
     bot = Application.builder().token(token).build()
-    bot.add_handler(CommandHandler("start", start))
+
+    bot.add_handler(
+        CommandHandler("start", start)
+    )
+
     Thread(target=run_web, daemon=True).start()
+
     bot.run_polling()
