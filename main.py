@@ -99,8 +99,18 @@ async def menu(update, context):
     text = update.message.text
 
     if text == "💳 Nạp tiền":
+        user_id = update.effective_user.id
+        bank = os.getenv("BANK_CODE")
+        account = os.getenv("BANK_ACCOUNT")
+        owner = os.getenv("BANK_NAME")
+
         await update.message.reply_text(
-            "💳 Chức năng nạp tiền đang cập nhật."
+            f"💳 NẠP TIỀN TÀI KHOẢN\n\n"
+            f"🏦 Ngân hàng: {bank}\n"
+            f"💳 STK: {account}\n"
+            f"👤 Chủ TK: {owner}\n"
+            f"📝 Nội dung: NAP{user_id}\n\n"
+            "Vui lòng nhập đúng nội dung chuyển khoản."
         )
 
     elif text == "💰 Số dư":
