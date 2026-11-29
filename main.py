@@ -214,8 +214,44 @@ async def menu(update, context):
         await update.message.reply_text(msg)
 
     elif text == "👤 Tài khoản":
+        user = update.effective_user
+        user_id = user.id
+
+        with get_db() as conn:
+            row = conn.execute("""
+                SELECT balance,
+                    created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+                FROM users
+                WHERE user_id = %s
+            """, (user_id,)).fetchone()
+
+            total = conn.execute("""
+                SELECT COALESCE(SUM(amount), 0)
+                FROM transactions
+                WHERE UPPER(TRIM(content)) = %s
+                AND amount > 0
+                AND payload->>'transferType' = 'in'
+            """, (f"NAP{user_id}",)).fetchone()[0]
+
+        if row is None:
+            await update.message.reply_text(
+                "Vui lòng gửi /start để tạo tài khoản."
+            )
+            return
+
+        balance, created = row
+        username = f"@{user.username}" if user.username else "Chưa đặt"
+
         await update.message.reply_text(
-            f"👤 ID: {update.effective_user.id}"
+            f"👤 THÔNG TIN TÀI KHOẢN\n\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"🆔 ID: {user_id}\n"
+            f"👤 Tên: {user.full_name}\n"
+            f"🔗 Username: {username}\n"
+            f"💰 Số dư: {balance:,} VNĐ\n"
+            f"💵 Tổng nạp: {total:,} VNĐ\n"
+            f"📅 Đăng ký: {created:%d/%m/%Y}\n"
+            f"━━━━━━━━━━━━━━━━━━"
         )
 
     elif text == "☎️ Hỗ trợ":
