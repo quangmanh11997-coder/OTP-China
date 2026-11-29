@@ -3,6 +3,7 @@ import os
 import hmac
 import hashlib
 import time
+import re
 import psycopg
 
 from threading import Thread
@@ -218,24 +219,53 @@ def sepay_webhook():
         print("[SEPAY] Invalid transaction:", type(e).__name__, flush=True)
         return {"success": False}, 400
 
+    bank_account = os.getenv("BANK_ACCOUNT", "").strip()
+    if not bank_account:
+        return {"success": False}, 503
+
+    if str(data.get("accountNumber", "")).strip() != bank_account:
+        return {"success": False}, 400
+
+    matches = re.findall(
+        r"\bNAP([0-9]{1,19})\b",
+        content.upper()
+    )
+
     try:
         with get_db() as conn:
-            conn.execute("""
+            inserted = conn.execute("""
                 INSERT INTO transactions
                     (id, amount, content, payload)
                 VALUES (%s, %s, %s, %s)
                 ON CONFLICT (id) DO NOTHING
+                RETURNING id
             """, (
                 transaction_id,
                 amount,
                 content,
                 Jsonb(data)
-            ))
+            )).fetchone()
+
+            if inserted and len(matches) == 1:
+                user_id = int(matches[0])
+
+                if 0 < user_id <= 9223372036854775807:
+                    result = conn.execute("""
+                        UPDATE users
+                        SET balance = balance + %s
+                        WHERE user_id = %s
+                    """, (amount, user_id))
+
+                    if result.rowcount == 1:
+                        print("[SEPAY] Balance updated", flush=True)
+                    else:
+                        print("[SEPAY] User not found", flush=True)
 
     except Exception:
-        app.logger.error("Database write failed")
+        app.logger.exception("Database write failed")
         return {"success": False}, 503
 
+    return {"success": True}, 200
     return {"success": True}, 200
 
 
