@@ -109,9 +109,28 @@ def sepay_webhook():
     print("[SEPAY] Authentication OK", flush=True)
 
 
-    data = request.get_json(silent=True)
+        data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
+        print("[SEPAY] Invalid JSON", flush=True)
+        return {"success": False}, 400
+
+    print("[SEPAY] Fields:", list(data.keys()), flush=True)
+
+    if data.get("transferType") != "in":
+        return {"success": True}, 200
+
+    try:
+        transaction_id = int(data["id"])
+        amount = int(data["transferAmount"])
+        content = str(data.get("content", ""))
+
+        if transaction_id <= 0 or amount <= 0:
+            print("[SEPAY] Invalid ID or amount", flush=True)
+            return {"success": False}, 400
+
+    except (KeyError, ValueError, TypeError) as e:
+        print("[SEPAY] Invalid transaction:", type(e).__name__, flush=True)
         return {"success": False}, 400
 
     if data.get("transferType") != "in":
