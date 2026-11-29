@@ -265,8 +265,7 @@ def sepay_webhook():
         app.logger.exception("Database write failed")
         return {"success": False}, 503
 
-    return {"success": True}, 200
-    return {"success": True}, 200
+      return {"success": True}, 200
 
 
 def run_web():
