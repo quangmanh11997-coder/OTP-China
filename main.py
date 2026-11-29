@@ -124,7 +124,7 @@ def sepay_webhook():
         content = str(data.get("content", ""))
 
         if transaction_id <= 0 or amount <= 0:
-            print("[SEPAY] Invalid ID or amount", flush=True)
+                        print(f"[SEPAY] Invalid ID={transaction_id}, amount={amount}", flush=True)
             return {"success": False}, 400
 
     except (KeyError, ValueError, TypeError) as e:
