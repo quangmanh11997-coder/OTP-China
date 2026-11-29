@@ -1,4 +1,5 @@
 import httpx
+import cairosvg
 from io import BytesIO
 from urllib.parse import quote
 import os
@@ -121,14 +122,25 @@ async def menu(update, context):
             f"👤 Chủ TK: {owner}\n"
             f"📝 Nội dung: {content}\n\n"
             "⚡ Hệ thống tự động cộng số dư."
+                           
         )
 
         try:
-            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+            async with httpx.AsyncClient(
+                timeout=15,
+                follow_redirects=True
+            ) as client:
                 response = await client.get(qr_url)
                 response.raise_for_status()
 
-            image = BytesIO(response.content)
+            if "svg" in response.headers.get("content-type", "").lower():
+                png_data = cairosvg.svg2png(
+                    bytestring=response.content
+                )
+                image = BytesIO(png_data)
+            else:
+                image = BytesIO(response.content)
+
             image.name = "vietqr.png"
 
             await update.message.reply_photo(
@@ -141,7 +153,7 @@ async def menu(update, context):
             await update.message.reply_text(
                 caption + "\n\n⚠️ Không tải được ảnh QR."
             )
-                
+
 
     elif text == "💰 Số dư":
         user_id = update.effective_user.id
