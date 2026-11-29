@@ -254,9 +254,25 @@ async def menu(update, context):
             f"━━━━━━━━━━━━━━━━━━"
         )
 
-    elif text == "☎️ Hỗ trợ":
+     elif text == "☎️ Hỗ trợ":
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton(
+                "💬 Liên hệ Admin",
+                url="https://t.me/namluas"
+            )]
+        ])
+
         await update.message.reply_text(
-            "☎️ Vui lòng liên hệ quản trị viên."
+            "☎️ HỖ TRỢ KHÁCH HÀNG\n\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "👨‍💻 Admin: @namluas\n"
+            "💳 Hỗ trợ nạp tiền\n"
+            "⚠️ Xử lý lỗi giao dịch\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "❤️ Cảm ơn bạn đã sử dụng dịch vụ!",
+            reply_markup=keyboard
         )
 
 @app.post("/sepay")
