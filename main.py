@@ -137,7 +137,7 @@ async def menu(update, context):
             )
 
         except Exception as e:
-            print("[QR] Error:", type(e).__name__, flush=True)
+            print("[QR] Error:", str(e), flush=True)
             await update.message.reply_text(
                 caption + "\n\n⚠️ Không tải được ảnh QR."
             )
