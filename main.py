@@ -1,3 +1,5 @@
+import httpx
+from io import BytesIO
 from urllib.parse import quote
 import os
 import hmac
@@ -112,18 +114,34 @@ async def menu(update, context):
             f"&accountName={quote(owner or '')}"
         )
 
-        await update.message.reply_photo(
-            photo=qr_url,
-            caption=(
-                "💳 NẠP TIỀN TỰ ĐỘNG\n\n"
-                f"🏦 Ngân hàng: {bank}\n"
-                f"💳 STK: {account}\n"
-                f"👤 Chủ TK: {owner}\n"
-                f"📝 Nội dung: {content}\n\n"
-                "📲 Quét QR để chuyển khoản.\n"
-                "⚡ Hệ thống tự động cộng số dư."
-            )
+        caption = (
+            "💳 NẠP TIỀN TỰ ĐỘNG\n\n"
+            f"🏦 Ngân hàng: {bank}\n"
+            f"💳 STK: {account}\n"
+            f"👤 Chủ TK: {owner}\n"
+            f"📝 Nội dung: {content}\n\n"
+            "⚡ Hệ thống tự động cộng số dư."
         )
+
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.get(qr_url)
+                response.raise_for_status()
+
+            image = BytesIO(response.content)
+            image.name = "vietqr.png"
+
+            await update.message.reply_photo(
+                photo=image,
+                caption=caption
+            )
+
+        except Exception as e:
+            print("[QR] Error:", type(e).__name__, flush=True)
+            await update.message.reply_text(
+                caption + "\n\n⚠️ Không tải được ảnh QR."
+            )
+                
 
     elif text == "💰 Số dư":
         user_id = update.effective_user.id
