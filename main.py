@@ -103,9 +103,27 @@ async def menu(update, context):
             "💳 Chức năng nạp tiền đang cập nhật."
         )
 
-    elif text == "💰 Số dư":
+        elif text == "💰 Số dư":
+        user_id = update.effective_user.id
+
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT balance FROM users WHERE user_id = %s",
+                (user_id,)
+            ).fetchone()
+
+        if row is None:
+            await update.message.reply_text(
+                "Vui lòng gửi /start để tạo tài khoản."
+            )
+            return
+
+        balance = row[0]
+
         await update.message.reply_text(
-            "💰 Chưa kết nối dữ liệu số dư."
+            f"💰 SỐ DƯ TÀI KHOẢN\n\n"
+            f"👤 ID: {user_id}\n"
+            f"💵 Số dư: {balance:,} VNĐ"
         )
 
     elif text == "📜 Lịch sử":
