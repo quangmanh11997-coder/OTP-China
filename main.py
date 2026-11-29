@@ -99,7 +99,7 @@ async def start(update, context):
 async def menu(update, context):
     text = update.message.text
 
-if text == "💳 Nạp tiền":
+    if text == "💳 Nạp tiền":
         user_id = update.effective_user.id
         bank = os.getenv("BANK_CODE")
         account = os.getenv("BANK_ACCOUNT")
