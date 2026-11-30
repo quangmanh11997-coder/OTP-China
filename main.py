@@ -67,6 +67,89 @@ def init_db():
             WHERE status = 'pending'
         """)
 
+        # Ghi nhận bền vững: giao dịch nào đã thực sự được cộng cho user nào.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS transaction_credits (
+                transaction_id BIGINT PRIMARY KEY
+                    REFERENCES transactions(id),
+                user_id BIGINT NOT NULL,
+                amount BIGINT NOT NULL,
+                credited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS transaction_credits_user_idx
+            ON transaction_credits (user_id)
+        """)
+        # Mốc phân biệt dữ liệu cũ (trước khi có bảng ghi nhận). Chỉ ghi một lần.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS credit_attribution_meta (
+                k TEXT PRIMARY KEY,
+                t TIMESTAMPTZ NOT NULL
+            )
+        """)
+        conn.execute("""
+            INSERT INTO credit_attribution_meta (k, t)
+            VALUES ('legacy_cutoff', NOW())
+            ON CONFLICT (k) DO NOTHING
+        """)
+        # Backfill: mọi dòng notification_queue chỉ tồn tại khi đã cộng tiền.
+        # Chỉ thêm dòng, không sửa/xoá dữ liệu cũ; chạy lại an toàn.
+        conn.execute("""
+            INSERT INTO transaction_credits
+                (transaction_id, user_id, amount, credited_at)
+            SELECT q.transaction_id, q.user_id, q.amount, q.created_at
+            FROM notification_queue q
+            JOIN transactions t ON t.id = q.transaction_id
+            ON CONFLICT (transaction_id) DO NOTHING
+        """)
+
+
+# Giao dịch nạp đã cộng cho một user:
+#  1. có dòng transaction_credits (webhook mới hoặc backfill từ queue), hoặc
+#  2. dữ liệu cũ (trước mốc legacy_cutoff, chưa có credit/queue) có nội dung
+#     đúng NAP<id> VÀ tạo sau khi user đã tồn tại (nếu user chưa tồn tại lúc đó
+#     thì webhook không cộng tiền, nên không được tính).
+# Không dùng khớp nội dung cho giao dịch sau mốc: nội dung chỉ là gợi ý.
+CREDITED_FOR_USER_SQL = """
+    FROM transactions t
+    WHERE t.amount > 0
+    AND t.payload->>'transferType' = 'in'
+    AND (
+        EXISTS (
+            SELECT 1 FROM transaction_credits c
+            WHERE c.transaction_id = t.id AND c.user_id = %(uid)s
+        )
+        OR (
+            NOT EXISTS (SELECT 1 FROM transaction_credits c
+                        WHERE c.transaction_id = t.id)
+            AND NOT EXISTS (SELECT 1 FROM notification_queue q
+                            WHERE q.transaction_id = t.id)
+            AND t.created_at < (SELECT m.t FROM credit_attribution_meta m
+                                 WHERE m.k = 'legacy_cutoff')
+            AND UPPER(TRIM(t.content)) = %(content)s
+            AND EXISTS (SELECT 1 FROM users u
+                        WHERE u.user_id = %(uid)s AND u.created_at <= t.created_at)
+        )
+    )
+"""
+
+
+def deposit_history(conn, user_id, limit=5):
+    return conn.execute("""
+        SELECT t.id, t.amount,
+               t.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+    """ + CREDITED_FOR_USER_SQL + """
+        ORDER BY t.created_at DESC
+        LIMIT %(limit)s
+    """, {"uid": user_id, "content": f"NAP{user_id}", "limit": limit}).fetchall()
+
+
+def deposit_total(conn, user_id):
+    return conn.execute("""
+        SELECT COALESCE(SUM(t.amount), 0)
+    """ + CREDITED_FOR_USER_SQL, {"uid": user_id, "content": f"NAP{user_id}"}).fetchone()[0]
+
 
 # ---- Hàng đợi thông báo Telegram (tách khỏi việc cộng số dư) ----
 MAX_ATTEMPTS = 40
@@ -327,16 +410,7 @@ async def menu(update, context):
         user_id = update.effective_user.id
 
         with get_db() as conn:
-            rows = conn.execute("""
-                SELECT id, amount,
-                       created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
-                FROM transactions
-                WHERE UPPER(TRIM(content)) = %s
-                AND amount > 0
-                AND payload->>'transferType' = 'in'
-                ORDER BY created_at DESC
-                LIMIT 5
-            """, (f"NAP{user_id}",)).fetchall()
+            rows = deposit_history(conn, user_id)
 
         if not rows:
             await update.effective_message.reply_text(
@@ -370,13 +444,7 @@ async def menu(update, context):
                 WHERE user_id = %s
             """, (user_id,)).fetchone()
 
-            total = conn.execute("""
-                SELECT COALESCE(SUM(amount), 0)
-                FROM transactions
-                WHERE UPPER(TRIM(content)) = %s
-                AND amount > 0
-                AND payload->>'transferType' = 'in'
-            """, (f"NAP{user_id}",)).fetchone()[0]
+            total = deposit_total(conn, user_id)
 
         if row is None:
             await update.effective_message.reply_text(
@@ -529,6 +597,12 @@ def sepay_webhook():
                     """, (amount, user_id)).fetchone()
 
                     if result is not None:
+                        conn.execute("""
+                            INSERT INTO transaction_credits
+                                (transaction_id, user_id, amount)
+                            VALUES (%s, %s, %s)
+                            ON CONFLICT (transaction_id) DO NOTHING
+                        """, (transaction_id, user_id, amount))
                         conn.execute("""
                             INSERT INTO notification_queue
                                 (transaction_id, user_id, amount, balance_after)
