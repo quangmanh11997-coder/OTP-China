@@ -1,7 +1,27 @@
 import os, sys, json, time, hmac, hashlib, subprocess, httpx
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres:pw@localhost:55433/postgres")
+from urllib.parse import urlparse
+
+# --- Chốt an toàn: bài test này TRUNCATE các bảng, chỉ chạy trên DB thử nghiệm riêng ---
+REAL_URL = os.environ.get("DATABASE_URL", "")
+URL = os.environ.get("TEST_DATABASE_URL", "")
+
+
+def _ident(u):
+    p = urlparse(u)
+    return (p.hostname, p.port or 5432, p.path.lstrip("/"))
+
+
+if not URL:
+    raise RuntimeError("TEST_DATABASE_URL is required (a dedicated throwaway database). Refusing to run.")
+if REAL_URL and _ident(REAL_URL) == _ident(URL):
+    raise RuntimeError("TEST_DATABASE_URL points at the same database as DATABASE_URL. Refusing to run.")
+if _ident(URL)[0] not in ("localhost", "127.0.0.1", "::1"):
+    raise RuntimeError("TEST_DATABASE_URL must be a local database. Refusing to run.")
+if "test" not in _ident(URL)[2].lower():
+    raise RuntimeError("TEST_DATABASE_URL database name must contain 'test'. Refusing to run.")
+
 os.environ.update(DATABASE_URL=URL, SEPAY_SECRET="s", BANK_ACCOUNT="123", BOT_TOKEN="x")
 import main
 
