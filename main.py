@@ -10,6 +10,7 @@ import re
 import psycopg
 
 from threading import Thread
+import logging
 from flask import Flask, request
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 from telegram import ReplyKeyboardMarkup
@@ -44,7 +45,141 @@ def init_db():
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
-    
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS notification_queue (
+                id BIGSERIAL PRIMARY KEY,
+                transaction_id BIGINT NOT NULL UNIQUE,
+                user_id BIGINT NOT NULL,
+                amount BIGINT NOT NULL,
+                balance_after BIGINT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                attempts INT NOT NULL DEFAULT 0,
+                next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                last_error TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                sent_at TIMESTAMPTZ
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS notification_queue_due_idx
+            ON notification_queue (next_attempt_at)
+            WHERE status = 'pending'
+        """)
+
+
+# ---- Hàng đợi thông báo Telegram (tách khỏi việc cộng số dư) ----
+MAX_ATTEMPTS = 40
+BACKOFF_BASE = 15       # giây
+BACKOFF_CAP = 3600      # tối đa 1 giờ giữa 2 lần thử
+LEASE_SECONDS = 120
+
+
+def backoff_delay(attempts):
+    """Thời gian chờ tăng dần: 15s, 30s, 60s, ... tối đa 1 giờ."""
+    return min(BACKOFF_BASE * (2 ** max(attempts - 1, 0)), BACKOFF_CAP)
+
+
+def build_notification_text(uid, paid, balance):
+    return (
+        "✅ NẠP TIỀN THÀNH CÔNG\n\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"👤 ID: {uid}\n"
+        f"💵 Số tiền nạp: +{paid:,} VNĐ\n"
+        f"💰 Số dư: {balance:,} VNĐ\n"
+        "━━━━━━━━━━━━━━━\n\n"
+        "❤️ Cảm ơn bạn đã sử dụng dịch vụ!"
+    )
+
+
+def send_telegram(uid, text):
+    """Trả về (ok, permanent_failure, retry_after, error)."""
+    token = os.getenv("BOT_TOKEN")
+    try:
+        r = httpx.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": uid, "text": text},
+            timeout=10
+        )
+    except httpx.HTTPError as e:
+        return False, False, None, type(e).__name__
+    if r.status_code == 200:
+        return True, False, None, None
+    retry_after = None
+    if r.status_code == 429:
+        try:
+            retry_after = int(r.json()["parameters"]["retry_after"])
+        except Exception:
+            retry_after = 30
+    # 400/403/404: lỗi vĩnh viễn (user chặn bot, chat không tồn tại...)
+    permanent = r.status_code in (400, 403, 404)
+    return False, permanent, retry_after, f"HTTP {r.status_code}"
+
+
+def process_notification_queue_once(sender=send_telegram):
+    """Xử lý tối đa một thông báo đến hạn. Trả về True nếu có việc."""
+    with get_db() as conn:
+        row = conn.execute("""
+            SELECT id, user_id, amount, balance_after, attempts
+            FROM notification_queue
+            WHERE status = 'pending' AND next_attempt_at <= NOW()
+            ORDER BY next_attempt_at
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED
+        """).fetchone()
+        if row is None:
+            return False
+        qid, uid, amount, balance, attempts = row
+        # lease: tránh worker khác lấy trùng trong lúc đang gửi
+        conn.execute("""
+            UPDATE notification_queue
+            SET next_attempt_at = NOW() + make_interval(secs => %s)
+            WHERE id = %s
+        """, (LEASE_SECONDS, qid))
+
+    ok, permanent, retry_after, error = sender(
+        uid, build_notification_text(uid, amount, balance)
+    )
+    attempts += 1
+
+    with get_db() as conn:
+        if ok:
+            conn.execute("""
+                UPDATE notification_queue
+                SET status = 'sent', attempts = %s, sent_at = NOW(),
+                    last_error = NULL
+                WHERE id = %s
+            """, (attempts, qid))
+            print(f"[QUEUE] Sent #{qid}", flush=True)
+        elif permanent or attempts >= MAX_ATTEMPTS:
+            conn.execute("""
+                UPDATE notification_queue
+                SET status = 'failed', attempts = %s, last_error = %s
+                WHERE id = %s
+            """, (attempts, error, qid))
+            print(f"[QUEUE] Gave up #{qid}: {error}", flush=True)
+        else:
+            delay = max(backoff_delay(attempts), retry_after or 0)
+            conn.execute("""
+                UPDATE notification_queue
+                SET attempts = %s, last_error = %s,
+                    next_attempt_at = NOW() + make_interval(secs => %s)
+                WHERE id = %s
+            """, (attempts, error, delay, qid))
+            print(f"[QUEUE] Retry #{qid} in {delay}s: {error}", flush=True)
+    return True
+
+
+def notification_worker():
+    while True:
+        try:
+            busy = process_notification_queue_once()
+        except Exception:
+            logging.getLogger(__name__).exception("Queue worker error")
+            busy = False
+        if not busy:
+            time.sleep(5)
+
 
 
 @app.get("/")
@@ -367,7 +502,6 @@ def sepay_webhook():
         content.upper()
     )
 
-    notification = None
     try:
         with get_db() as conn:
             inserted = conn.execute("""
@@ -395,7 +529,12 @@ def sepay_webhook():
                     """, (amount, user_id)).fetchone()
 
                     if result is not None:
-                        notification = (user_id, amount, result[0])
+                        conn.execute("""
+                            INSERT INTO notification_queue
+                                (transaction_id, user_id, amount, balance_after)
+                            VALUES (%s, %s, %s, %s)
+                            ON CONFLICT (transaction_id) DO NOTHING
+                        """, (transaction_id, user_id, amount, result[0]))
                         print("[SEPAY] Balance updated", flush=True)
                     else:
                         print("[SEPAY] User not found", flush=True)
@@ -403,33 +542,12 @@ def sepay_webhook():
     except Exception:
         app.logger.exception("Database write failed")
         return {"success": False}, 503
-    if notification is not None:
-        uid, paid, balance = notification
-
-        try:
-            token = os.getenv("BOT_TOKEN")
-
-            response = httpx.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                json={
-                    "chat_id": uid,
-                    "text": (
-                        "✅ NẠP TIỀN THÀNH CÔNG\n\n"
-                        "━━━━━━━━━━━━━━━\n"
-                        f"👤 ID: {uid}\n"
-                        f"💵 Số tiền nạp: +{paid:,} VNĐ\n"
-                        f"💰 Số dư: {balance:,} VNĐ\n"
-                        "━━━━━━━━━━━━━━━\n\n"
-                        "❤️ Cảm ơn bạn đã sử dụng dịch vụ!"
-                    )
-                },
-                timeout=10
-            )
-            response.raise_for_status()
-
-        except Exception:
-            print("[SEPAY] Notification failed", flush=True)
     return {"success": True}, 200
+
+
+async def log_bot_error(update, context):
+    # NetworkError / TimedOut / BadGateway: polling tự thử lại, chỉ ghi log
+    print("[BOT] Error:", type(context.error).__name__, context.error, flush=True)
 
 
 def run_web():
@@ -456,6 +574,9 @@ if __name__ == "__main__":
         )
        )
     bot.add_handler(CallbackQueryHandler(button_callback))
+    bot.add_error_handler(log_bot_error)
     Thread(target=run_web, daemon=True).start()
+    Thread(target=notification_worker, daemon=True).start()
 
-    bot.run_polling()
+    # bootstrap_retries=-1: thử lại vô hạn khi mạng Telegram lỗi lúc khởi động
+    bot.run_polling(bootstrap_retries=-1)
