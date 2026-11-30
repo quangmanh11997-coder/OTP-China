@@ -7,7 +7,7 @@ import main
 def setup_module(_):
     main.init_db()
     with main.get_db() as c:
-        c.execute("TRUNCATE transactions, users, notification_queue")
+        c.execute("TRUNCATE transaction_credits, transactions, users, notification_queue")
         c.execute("INSERT INTO users (user_id) VALUES (42)")
 
 def post(tid, amount=50000):
