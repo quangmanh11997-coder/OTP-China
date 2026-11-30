@@ -81,18 +81,6 @@ def init_db():
             CREATE INDEX IF NOT EXISTS transaction_credits_user_idx
             ON transaction_credits (user_id)
         """)
-        # Mốc phân biệt dữ liệu cũ (trước khi có bảng ghi nhận). Chỉ ghi một lần.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS credit_attribution_meta (
-                k TEXT PRIMARY KEY,
-                t TIMESTAMPTZ NOT NULL
-            )
-        """)
-        conn.execute("""
-            INSERT INTO credit_attribution_meta (k, t)
-            VALUES ('legacy_cutoff', NOW())
-            ON CONFLICT (k) DO NOTHING
-        """)
         # Backfill: mọi dòng notification_queue chỉ tồn tại khi đã cộng tiền.
         # Chỉ thêm dòng, không sửa/xoá dữ liệu cũ; chạy lại an toàn.
         conn.execute("""
@@ -105,33 +93,16 @@ def init_db():
         """)
 
 
-# Giao dịch nạp đã cộng cho một user:
-#  1. có dòng transaction_credits (webhook mới hoặc backfill từ queue), hoặc
-#  2. dữ liệu cũ (trước mốc legacy_cutoff, chưa có credit/queue) có nội dung
-#     đúng NAP<id> VÀ tạo sau khi user đã tồn tại (nếu user chưa tồn tại lúc đó
-#     thì webhook không cộng tiền, nên không được tính).
-# Không dùng khớp nội dung cho giao dịch sau mốc: nội dung chỉ là gợi ý.
+# Chỉ tính giao dịch ĐÃ XÁC NHẬN được cộng tiền cho user (có dòng
+# transaction_credits: webhook mới hoặc backfill từ notification_queue).
+# Giao dịch cũ không có bằng chứng cộng tiền KHÔNG được tính và KHÔNG bị xoá;
+# xem README.md mục "Đối soát" để đối chiếu thủ công.
 CREDITED_FOR_USER_SQL = """
     FROM transactions t
-    WHERE t.amount > 0
+    JOIN transaction_credits c ON c.transaction_id = t.id
+    WHERE c.user_id = %(uid)s
+    AND t.amount > 0
     AND t.payload->>'transferType' = 'in'
-    AND (
-        EXISTS (
-            SELECT 1 FROM transaction_credits c
-            WHERE c.transaction_id = t.id AND c.user_id = %(uid)s
-        )
-        OR (
-            NOT EXISTS (SELECT 1 FROM transaction_credits c
-                        WHERE c.transaction_id = t.id)
-            AND NOT EXISTS (SELECT 1 FROM notification_queue q
-                            WHERE q.transaction_id = t.id)
-            AND t.created_at < (SELECT m.t FROM credit_attribution_meta m
-                                 WHERE m.k = 'legacy_cutoff')
-            AND UPPER(TRIM(t.content)) = %(content)s
-            AND EXISTS (SELECT 1 FROM users u
-                        WHERE u.user_id = %(uid)s AND u.created_at <= t.created_at)
-        )
-    )
 """
 
 
@@ -142,13 +113,13 @@ def deposit_history(conn, user_id, limit=5):
     """ + CREDITED_FOR_USER_SQL + """
         ORDER BY t.created_at DESC
         LIMIT %(limit)s
-    """, {"uid": user_id, "content": f"NAP{user_id}", "limit": limit}).fetchall()
+    """, {"uid": user_id, "limit": limit}).fetchall()
 
 
 def deposit_total(conn, user_id):
     return conn.execute("""
         SELECT COALESCE(SUM(t.amount), 0)
-    """ + CREDITED_FOR_USER_SQL, {"uid": user_id, "content": f"NAP{user_id}"}).fetchone()[0]
+    """ + CREDITED_FOR_USER_SQL, {"uid": user_id}).fetchone()[0]
 
 
 # ---- Hàng đợi thông báo Telegram (tách khỏi việc cộng số dư) ----

@@ -1,7 +1,6 @@
 import os, sys, json, time, hmac, hashlib
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-os.environ.setdefault("DATABASE_URL", "postgresql://postgres:pw@localhost:55432/postgres")
-os.environ.update(SEPAY_SECRET="s", BANK_ACCOUNT="123", BOT_TOKEN="x")
+# DATABASE_URL is set by conftest.py to a self-created disposable DB.
 import main
 
 def setup_module(_):
