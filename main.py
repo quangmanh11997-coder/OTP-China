@@ -82,25 +82,35 @@ async def start(update, context):
             ON CONFLICT (user_id) DO NOTHING
         """, (user_id,))
 
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
     keyboard = [
-        ["💳 Nạp tiền", "💰 Số dư"],
-        ["📜 Lịch sử", "👤 Tài khoản"],
-        ["☎️ Hỗ trợ"]
+        [
+            InlineKeyboardButton("💳 Nạp tiền", callback_data="💳 Nạp tiền"),
+            InlineKeyboardButton("💰 Số dư", callback_data="💰 Số dư")
+        ],
+        [
+            InlineKeyboardButton("📜 Lịch sử", callback_data="📜 Lịch sử"),
+            InlineKeyboardButton("👤 Tài khoản", callback_data="👤 Tài khoản")
+        ],
+        [
+            InlineKeyboardButton("☎️ Hỗ trợ", callback_data="☎️ Hỗ trợ")
+        ]
     ]
 
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         "🇨🇳 OTP CHINA SYSTEM\n\n"
         "👋 Chào mừng bạn đến với hệ thống!\n"
-        f"👤 ID: {update.effective_user.id}\n\n"
+        f"👤 ID: {user_id}\n\n"
         "Vui lòng chọn chức năng bên dưới.",
-        reply_markup=ReplyKeyboardMarkup(
-            keyboard,
-            resize_keyboard=True
-        )
+        reply_markup=InlineKeyboardMarkup(keyboard)
     )
     
 async def menu(update, context):
-    text = update.message.text
+    if update.callback_query:
+        text = update.callback_query.data
+    else:
+        text = update.message.text
 
     if text == "💳 Nạp tiền":
         user_id = update.effective_user.id
@@ -143,14 +153,14 @@ async def menu(update, context):
 
             image.name = "vietqr.png"
 
-            await update.message.reply_photo(
+            await update.effective_message.reply_photo(
                 photo=image,
                 caption=caption
             )
 
         except Exception as e:
             print("[QR] Error:", str(e), flush=True)
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 caption + "\n\n⚠️ Không tải được ảnh QR."
             )
 
@@ -165,14 +175,14 @@ async def menu(update, context):
             ).fetchone()
 
         if row is None:
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 "Vui lòng gửi /start để tạo tài khoản."
             )
             return
 
         balance = row[0]
 
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"💰 SỐ DƯ TÀI KHOẢN\n\n"
             f"👤 ID: {user_id}\n"
             f"💵 Số dư: {balance:,} VNĐ"
@@ -194,7 +204,7 @@ async def menu(update, context):
             """, (f"NAP{user_id}",)).fetchall()
 
         if not rows:
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 "📜 Bạn chưa có giao dịch nào."
             )
             return
@@ -211,7 +221,7 @@ async def menu(update, context):
 
         msg += "━━━━━━━━━━━━━━━━━━"
 
-        await update.message.reply_text(msg)
+        await update.effective_message.reply_text(msg)
 
     elif text == "👤 Tài khoản":
         user = update.effective_user
@@ -234,7 +244,7 @@ async def menu(update, context):
             """, (f"NAP{user_id}",)).fetchone()[0]
 
         if row is None:
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 "Vui lòng gửi /start để tạo tài khoản."
             )
             return
@@ -242,7 +252,7 @@ async def menu(update, context):
         balance, created = row
         username = f"@{user.username}" if user.username else "Chưa đặt"
 
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"👤 THÔNG TIN TÀI KHOẢN\n\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"🆔 ID: {user_id}\n"
@@ -264,7 +274,7 @@ async def menu(update, context):
             )]
         ])
 
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             "☎️ HỖ TRỢ KHÁCH HÀNG\n\n"
             "━━━━━━━━━━━━━━━━━━\n"
             "👨‍💻 Admin: @namluas\n"
@@ -277,6 +287,7 @@ async def menu(update, context):
 async def button_callback(update, context):
     query = update.callback_query
     await query.answer()
+    await menu(update, context)
 @app.post("/sepay")
 def sepay_webhook():
     secret = os.getenv("SEPAY_SECRET")
