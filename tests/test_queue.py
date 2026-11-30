@@ -1,13 +1,12 @@
 import os, sys, json, time, hmac, hashlib
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-os.environ.setdefault("DATABASE_URL", "postgresql://postgres:pw@localhost:55432/postgres")
-os.environ.update(SEPAY_SECRET="s", BANK_ACCOUNT="123", BOT_TOKEN="x")
+# DATABASE_URL is set by conftest.py to a self-created disposable DB.
 import main
 
 def setup_module(_):
     main.init_db()
     with main.get_db() as c:
-        c.execute("TRUNCATE transactions, users, notification_queue")
+        c.execute("TRUNCATE transaction_credits, transactions, users, notification_queue")
         c.execute("INSERT INTO users (user_id) VALUES (42)")
 
 def post(tid, amount=50000):

@@ -67,6 +67,60 @@ def init_db():
             WHERE status = 'pending'
         """)
 
+        # Ghi nhận bền vững: giao dịch nào đã thực sự được cộng cho user nào.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS transaction_credits (
+                transaction_id BIGINT PRIMARY KEY
+                    REFERENCES transactions(id),
+                user_id BIGINT NOT NULL,
+                amount BIGINT NOT NULL,
+                credited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS transaction_credits_user_idx
+            ON transaction_credits (user_id)
+        """)
+        # Backfill: mọi dòng notification_queue chỉ tồn tại khi đã cộng tiền.
+        # Chỉ thêm dòng, không sửa/xoá dữ liệu cũ; chạy lại an toàn.
+        conn.execute("""
+            INSERT INTO transaction_credits
+                (transaction_id, user_id, amount, credited_at)
+            SELECT q.transaction_id, q.user_id, q.amount, q.created_at
+            FROM notification_queue q
+            JOIN transactions t ON t.id = q.transaction_id
+            ON CONFLICT (transaction_id) DO NOTHING
+        """)
+
+
+# Chỉ tính giao dịch ĐÃ XÁC NHẬN được cộng tiền cho user (có dòng
+# transaction_credits: webhook mới hoặc backfill từ notification_queue).
+# Giao dịch cũ không có bằng chứng cộng tiền KHÔNG được tính và KHÔNG bị xoá;
+# xem README.md mục "Đối soát" để đối chiếu thủ công.
+CREDITED_FOR_USER_SQL = """
+    FROM transactions t
+    JOIN transaction_credits c ON c.transaction_id = t.id
+    WHERE c.user_id = %(uid)s
+    AND t.amount > 0
+    AND t.payload->>'transferType' = 'in'
+"""
+
+
+def deposit_history(conn, user_id, limit=5):
+    return conn.execute("""
+        SELECT t.id, t.amount,
+               t.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+    """ + CREDITED_FOR_USER_SQL + """
+        ORDER BY t.created_at DESC
+        LIMIT %(limit)s
+    """, {"uid": user_id, "limit": limit}).fetchall()
+
+
+def deposit_total(conn, user_id):
+    return conn.execute("""
+        SELECT COALESCE(SUM(t.amount), 0)
+    """ + CREDITED_FOR_USER_SQL, {"uid": user_id}).fetchone()[0]
+
 
 # ---- Hàng đợi thông báo Telegram (tách khỏi việc cộng số dư) ----
 MAX_ATTEMPTS = 40
@@ -327,16 +381,7 @@ async def menu(update, context):
         user_id = update.effective_user.id
 
         with get_db() as conn:
-            rows = conn.execute("""
-                SELECT id, amount,
-                       created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
-                FROM transactions
-                WHERE UPPER(TRIM(content)) = %s
-                AND amount > 0
-                AND payload->>'transferType' = 'in'
-                ORDER BY created_at DESC
-                LIMIT 5
-            """, (f"NAP{user_id}",)).fetchall()
+            rows = deposit_history(conn, user_id)
 
         if not rows:
             await update.effective_message.reply_text(
@@ -370,13 +415,7 @@ async def menu(update, context):
                 WHERE user_id = %s
             """, (user_id,)).fetchone()
 
-            total = conn.execute("""
-                SELECT COALESCE(SUM(amount), 0)
-                FROM transactions
-                WHERE UPPER(TRIM(content)) = %s
-                AND amount > 0
-                AND payload->>'transferType' = 'in'
-            """, (f"NAP{user_id}",)).fetchone()[0]
+            total = deposit_total(conn, user_id)
 
         if row is None:
             await update.effective_message.reply_text(
@@ -529,6 +568,12 @@ def sepay_webhook():
                     """, (amount, user_id)).fetchone()
 
                     if result is not None:
+                        conn.execute("""
+                            INSERT INTO transaction_credits
+                                (transaction_id, user_id, amount)
+                            VALUES (%s, %s, %s)
+                            ON CONFLICT (transaction_id) DO NOTHING
+                        """, (transaction_id, user_id, amount))
                         conn.execute("""
                             INSERT INTO notification_queue
                                 (transaction_id, user_id, amount, balance_after)
