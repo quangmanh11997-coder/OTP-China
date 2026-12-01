@@ -590,6 +590,49 @@ def sepay_webhook():
     return {"success": True}, 200
 
 
+async def luban_balance(update, context):
+    user = update.effective_user
+    chat = update.effective_chat
+    message = update.effective_message
+    admin = os.getenv("ADMIN_TELEGRAM_ID", "").strip()
+    if not user or not chat or not message or chat.type != "private":
+        return
+    if not admin or str(user.id) != admin:
+        await message.reply_text("Bạn không có quyền sử dụng lệnh này.")
+        return
+    key = os.getenv("LUBAN_API_KEY", "").strip()
+    if not key:
+        await message.reply_text("Chưa cấu hình Luban.")
+        return
+    try:
+        # Use a dedicated logger filter to avoid logging query credentials.
+        # urllib runs in a worker thread and does not use httpx request logging.
+        import asyncio
+        import json
+        import urllib.request
+        import urllib.parse
+        from decimal import Decimal
+
+        def fetch():
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, req, fp, code, msg, headers, newurl):
+                    return None
+            url = "https://lubansms.com/v2/api/getBalance?" + urllib.parse.urlencode({"apikey": key})
+            with urllib.request.build_opener(NoRedirect()).open(url, timeout=15) as response:
+                return json.loads(response.read(65536), parse_float=Decimal)
+
+        data = await asyncio.wait_for(asyncio.to_thread(fetch), timeout=20)
+        if not isinstance(data, dict) or str(data.get("code")) != "0":
+            await message.reply_text("Luban từ chối yêu cầu kiểm tra số dư.")
+            return
+        balance = Decimal(str(data["balance"]))
+        if not balance.is_finite():
+            raise ValueError("Invalid balance")
+        await message.reply_text(f"Số dư Luban: {balance} (đơn vị theo nhà cung cấp)")
+    except Exception:
+        await message.reply_text("Không thể kiểm tra số dư Luban lúc này.")
+
+
 async def log_bot_error(update, context):
     # NetworkError / TimedOut / BadGateway: polling tự thử lại, chỉ ghi log
     print("[BOT] Error:", type(context.error).__name__, context.error, flush=True)
@@ -612,6 +655,7 @@ if __name__ == "__main__":
     bot.add_handler(
         CommandHandler("start", start)
     )
+    bot.add_handler(CommandHandler("luban_balance", luban_balance))
     bot.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
