@@ -638,7 +638,7 @@ async def luban_balance(update, context, status_only=False):
         if status_only:
             from datetime import datetime, timezone
             checked = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-            await message.reply_text(f"Luban: Kết nối thành công\\nXác thực: OK\\nPhản hồi: {elapsed_ms} ms\\nKiểm tra: {checked}")
+            await message.reply_text(f"Luban: Kết nối thành công\nXác thực: OK\nPhản hồi: {elapsed_ms} ms\nKiểm tra: {checked}")
         else:
             await message.reply_text(f"Số dư Luban: {balance} (đơn vị theo nhà cung cấp)")
     except Exception:
