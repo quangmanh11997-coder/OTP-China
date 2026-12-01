@@ -211,7 +211,7 @@ def process_notification_queue_once(sender=send_telegram):
                 SET status = 'failed', attempts = %s, last_error = %s
                 WHERE id = %s
             """, (attempts, error, qid))
-            print(f"[QUEUE] Gave up #{qid}: {error}", flush=True)
+            logging.getLogger(__name__).error("[QUEUE] Gave up #%s after %s attempts: %s", qid, attempts, error)
         else:
             delay = max(backoff_delay(attempts), retry_after or 0)
             conn.execute("""
@@ -556,6 +556,11 @@ def sepay_webhook():
                 Jsonb(data)
             )).fetchone()
 
+            if not inserted:
+                print(f"[SEPAY] Duplicate transaction ignored: {transaction_id}", flush=True)
+            elif len(matches) != 1:
+                logging.getLogger(__name__).warning("[SEPAY] Unmatched transaction requires reconciliation: %s", transaction_id)
+
             if inserted and len(matches) == 1:
                 user_id = int(matches[0])
 
@@ -582,7 +587,7 @@ def sepay_webhook():
                         """, (transaction_id, user_id, amount, result[0]))
                         print("[SEPAY] Balance updated", flush=True)
                     else:
-                        print("[SEPAY] User not found", flush=True)
+                        logging.getLogger(__name__).warning("[SEPAY] User not found; reconciliation required: %s", transaction_id)
 
     except Exception:
         app.logger.exception("Database write failed")
@@ -592,7 +597,7 @@ def sepay_webhook():
 
 async def log_bot_error(update, context):
     # NetworkError / TimedOut / BadGateway: polling tự thử lại, chỉ ghi log
-    print("[BOT] Error:", type(context.error).__name__, context.error, flush=True)
+    logging.getLogger(__name__).warning("[BOT] Error: %s", type(context.error).__name__)
 
 
 def run_web():
