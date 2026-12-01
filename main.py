@@ -590,7 +590,11 @@ def sepay_webhook():
     return {"success": True}, 200
 
 
-async def luban_balance(update, context):
+async def luban_status(update, context):
+    await luban_balance(update, context, status_only=True)
+
+
+async def luban_balance(update, context, status_only=False):
     user = update.effective_user
     chat = update.effective_chat
     message = update.effective_message
@@ -621,14 +625,22 @@ async def luban_balance(update, context):
             with urllib.request.build_opener(NoRedirect()).open(url, timeout=15) as response:
                 return json.loads(response.read(65536), parse_float=Decimal)
 
+        import time
+        started = time.monotonic()
         data = await asyncio.wait_for(asyncio.to_thread(fetch), timeout=20)
+        elapsed_ms = round((time.monotonic() - started) * 1000)
         if not isinstance(data, dict) or str(data.get("code")) != "0":
             await message.reply_text("Luban từ chối yêu cầu kiểm tra số dư.")
             return
         balance = Decimal(str(data["balance"]))
         if not balance.is_finite():
             raise ValueError("Invalid balance")
-        await message.reply_text(f"Số dư Luban: {balance} (đơn vị theo nhà cung cấp)")
+        if status_only:
+            from datetime import datetime, timezone
+            checked = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            await message.reply_text(f"Luban: Kết nối thành công\nXác thực: OK\nPhản hồi: {elapsed_ms} ms\nKiểm tra: {checked}")
+        else:
+            await message.reply_text(f"Số dư Luban: {balance} (đơn vị theo nhà cung cấp)")
     except Exception:
         await message.reply_text("Không thể kiểm tra số dư Luban lúc này.")
 
@@ -656,6 +668,7 @@ if __name__ == "__main__":
         CommandHandler("start", start)
     )
     bot.add_handler(CommandHandler("luban_balance", luban_balance))
+    bot.add_handler(CommandHandler("luban_status", luban_status))
     bot.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
